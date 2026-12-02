@@ -24,7 +24,7 @@ Under `access_control`:
 | key | meaning |
 |---|---|
 | `paused_models` | fnmatch patterns answered with HTTP 503 `model_paused` for every caller; no pool is contacted. For taking a model out of service on purpose. |
-| `remote_model_allowlist` | unchanged: which models non-loopback callers may request. Must list every routed model a remote caller should use. |
+| `remote_model_allowlist` | which models non-loopback callers may request; entries are exact names or fnmatch patterns. Must list every routed model a remote caller should use. |
 | `gateway_service` | the default pool for requests that carry no model and are not a merged list (for example `/api/version`). |
 The global `single_model_mode` / `min_model_switch_interval_hours` throttle applies only to requests that are not routed; routed models use the per-pool cooldown.
 

@@ -24,6 +24,11 @@ def is_paused(paused_models: List[str], model: str) -> bool:
     return _matches(paused_models, model)
 
 
+def is_allowed(allowlist: List[str], model: str) -> bool:
+    """remote_model_allowlist entries are exact names or fnmatch patterns."""
+    return _matches(allowlist, model)
+
+
 class PoolSwitchState:
     """Tracks the model resident in each switchable pool and enforces its own cooldown.
     State is in-process only: a gateway restart means the next request is a free switch,

@@ -1114,7 +1114,7 @@ async def ollama_gateway(path: str, request: Request):
                     "served_patterns": {s.name: s.serves for s in services if s.enabled and s.serves},
                 })
 
-    if is_remote and model and model not in settings.access_control.remote_model_allowlist:
+    if is_remote and model and not pool_routing.is_allowed(settings.access_control.remote_model_allowlist, model):
         # Log the actual parsed model directly, right here -- this request
         # never reaches Ollama, so there is no later access-log line or
         # pending prompt_summaries row to correlate it against. (A previous

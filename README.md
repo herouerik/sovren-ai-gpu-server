@@ -434,6 +434,7 @@ access_control:
   # 127.0.0.1/::1 caller is never restricted). Empty = no remote caller may
   # request any model. A blocked request gets 403 before it reaches Ollama,
   # with this list in the response body so the caller can retry correctly.
+  # Entries are exact model names or fnmatch patterns such as "model-b:*".
   remote_model_allowlist: []
 
   # A resource throttle, not access control -- applies to EVERY caller alike,

@@ -83,3 +83,10 @@ def test_catalog_lists_enabled_serving_pools_with_switch_state():
 def test_merge_model_lists_tags_each_entry_with_its_pool():
     merged = pr.merge_model_lists({"a": {"models": [{"name": "alpha"}]}, "b": {"models": [{"name": "q"}]}, "c": {}})
     assert merged == {"models": [{"name": "alpha", "pool": "a"}, {"name": "q", "pool": "b"}]}
+
+
+def test_allowlist_accepts_exact_names_and_patterns():
+    assert pr.is_allowed(["alpha:7b", "beta*"], "alpha:7b")
+    assert pr.is_allowed(["alpha:7b", "beta*"], "beta:27b")
+    assert not pr.is_allowed(["alpha:7b", "beta*"], "alpha:70b")
+    assert not pr.is_allowed([], "alpha:7b")
