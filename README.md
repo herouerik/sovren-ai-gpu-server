@@ -4,6 +4,14 @@ A standalone FastAPI web app for monitoring a GPU server running Ollama. Tracks 
 load cycles, connection health, GPU hardware faults, and request traffic, and surfaces
 whether the box is actually healthy right now — not just a metrics dump.
 
+> **Multi-pool gateway (one exposed port, several Ollama services).** The optional gateway can
+> route each request by its `model` field to a different Ollama service (its own GPUs, queue and
+> settings), keep per-pool model-switch cooldowns, answer paused models with 503, merge
+> `/api/tags` and `/api/ps` across pools, and publish a pool catalog (including requests in
+> flight) at `GET /proxy/model-status`. Clients see a single address. Opt-in via `serves` lists in
+> `config.yaml`; without them nothing changes. Details: [docs/multi-pool-routing.md](docs/multi-pool-routing.md)
+> (agents: see [AGENTS.md](AGENTS.md)).
+
 ## Features
 
 - **Load-cycle tracking**: correlates journald's starting/loaded/failed lines into the
@@ -28,6 +36,9 @@ whether the box is actually healthy right now — not just a metrics dump.
   asynchronously once each request actually completes
 - **Dashboard**: single-page, health-first layout — a hero status card, a color-coded
   load-cycle timeline, a GPU hardware checklist, live compute strip, and alerts
+- **Multi-pool routing** *(opt-in, see [docs/multi-pool-routing.md](docs/multi-pool-routing.md))*: one
+  exposed port in front of several Ollama services; the gateway routes by model, enforces a
+  per-pool switch cooldown, pauses models, merges model lists and publishes a pool catalog
 - **Ollama gateway and access control** *(opt-in, see [Ollama gateway and access
   control](#ollama-gateway-and-access-control))*: an optional blocking reverse-proxy
   hop that can restrict which models a remote caller may request, and/or throttle how
@@ -700,7 +711,7 @@ this is a display/detection distinction only, the underlying `load_cycles` rows 
 | `POST /api/prompt_mirror` | Reverse-proxy mirror target — not for direct use, see [Prompt insight](#prompt-insight) |
 | `GET /api/watchdog_actions` | Full audit trail of auto-restart attempts, run or suppressed (see [Watchdog](#watchdog)) |
 | `ANY /proxy/ollama/{path}` | Blocking reverse-proxy hop to the local Ollama instance, enforcing `access_control` (see [Ollama gateway and access control](#ollama-gateway-and-access-control)) |
-| `GET /proxy/model-status` | Currently-loaded model, switch-cooldown state, and (for a remote caller) the allowlist — see [Ollama gateway and access control](#ollama-gateway-and-access-control) |
+| `GET /proxy/model-status` | Currently-loaded model, switch-cooldown state, the pool catalog (`pools`, `paused_models`) when multi-pool routing is on, and (for a remote caller) the allowlist — see [Ollama gateway and access control](#ollama-gateway-and-access-control) |
 | `WS /ws` | Live updates (GPU samples, connections, lifecycle events, patterns) |
 
 ## Dashboard

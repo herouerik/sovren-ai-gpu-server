@@ -137,3 +137,13 @@ access_control:
 
   # ollama.services entry the gateway forwards to and logs blocked requests against.
   gateway_service: "macbook-local"
+
+# Multi-pool routing (optional, see docs/multi-pool-routing.md). Give each service the model name
+# patterns it answers and the gateway routes by the request's `model` field; one exposed port,
+# several Ollama services. Extra keys per service:
+#   serves: ["model-a*"]          fnmatch patterns, must not overlap between services
+#   pinned: true                  never switch the resident model
+#   switch_interval_hours: 4      this pool's own cooldown between loading a different model
+# and under access_control:
+#   paused_models: ["old-model:q4"]   answered 503 for every caller
+
