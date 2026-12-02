@@ -75,6 +75,7 @@ from src.collectors import GPUCollector, OllamaStateCollector, LogTailer, Access
 from src.lifecycle import get_tracker
 from src.patterns import analyze_and_store
 from src.watchdog import check_and_remediate_wedged_services
+from src import pool_routing
 
 # Global state
 gpu_collector: GPUCollector = GPUCollector()
@@ -989,6 +990,35 @@ def _local_ollama_upstream() -> str:
     return f"http://127.0.0.1:{port}"
 
 
+_pool_switch = pool_routing.PoolSwitchState()
+_MERGED_LIST_PATHS = ("api/tags", "api/ps")
+
+
+async def _log_gateway_block(service_name: str, path: str, method: str, client_ip: Optional[str],
+                             status_code: int, model: Optional[str], error: str) -> None:
+    req_info = {
+        "timestamp": time.time(), "service_name": service_name,
+        "endpoint": f"/{path}", "method": method,
+        "client_ip": client_ip, "status_code": status_code,
+        "model": model, "error": error,
+    }
+    ring_insert("requests", req_info, capacity=settings.storage.raw_ring_capacity)
+    await broadcast_ws({"type": "request", "data": req_info})
+
+
+async def _merged_pool_list(path: str, services) -> Dict[str, Any]:
+    """/api/tags or /api/ps across every serving pool, each entry tagged with its pool; an unreachable pool is skipped."""
+    async def one(svc):
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as c:
+                r = await c.get(f"http://127.0.0.1:{svc.port}/{path}")
+                return svc.name, r.json()
+        except Exception:
+            return svc.name, {}
+    pairs = await asyncio.gather(*(one(s) for s in services if s.enabled and s.serves))
+    return pool_routing.merge_model_lists(dict(pairs))
+
+
 async def _model_switch_block_info(model: Optional[str]) -> Optional[Dict[str, Any]]:
     """None = request may proceed (and `current_model` is updated if this is
     the first request, or a request for the already-loaded model). A dict
@@ -1043,6 +1073,9 @@ async def ollama_model_status(request: Request):
     }
     if is_remote:
         payload["remote_model_allowlist"] = cfg.remote_model_allowlist
+    services = settings.get_ollama_services()
+    if pool_routing.routing_enabled(services):
+        payload.update(pool_routing.catalog(services, cfg.paused_models, _pool_switch))
     return JSONResponse(content=payload)
 
 
@@ -1058,6 +1091,27 @@ async def ollama_gateway(path: str, request: Request):
             model = json.loads(body_bytes).get("model")
         except Exception:
             model = None
+
+    services = settings.get_ollama_services()
+    routed_svc = None
+    if pool_routing.routing_enabled(services):
+        default_name = settings.access_control.gateway_service
+        if model and pool_routing.is_paused(settings.access_control.paused_models, model):
+            await _log_gateway_block(default_name, path, request.method, client_ip, 503, model, "blocked: model paused")
+            return JSONResponse(status_code=503, content={
+                "error": "model_paused", "model": model,
+                "message": f"model '{model}' is paused and is not served by any pool right now",
+            })
+        if not model and request.method == "GET" and path in _MERGED_LIST_PATHS:
+            return JSONResponse(content=await _merged_pool_list(path, services))
+        if model:
+            routed_svc = pool_routing.service_for_model(services, model)
+            if routed_svc is None:
+                await _log_gateway_block(default_name, path, request.method, client_ip, 404, model, "blocked: model not served by any pool")
+                return JSONResponse(status_code=404, content={
+                    "error": f"model '{model}' is not served by any pool",
+                    "served_patterns": {s.name: s.serves for s in services if s.enabled and s.serves},
+                })
 
     if is_remote and model and model not in settings.access_control.remote_model_allowlist:
         # Log the actual parsed model directly, right here -- this request
@@ -1084,10 +1138,10 @@ async def ollama_gateway(path: str, request: Request):
             },
         )
 
-    switch_block = await _model_switch_block_info(model)
+    switch_block = await (_pool_switch.check(routed_svc, model) if routed_svc else _model_switch_block_info(model))
     if switch_block is not None:
         req_info = {
-            "timestamp": time.time(), "service_name": settings.access_control.gateway_service,
+            "timestamp": time.time(), "service_name": routed_svc.name if routed_svc else settings.access_control.gateway_service,
             "endpoint": f"/{path}", "method": request.method,
             "client_ip": client_ip, "status_code": 429,
             "model": model, "error": "blocked: model switch cooldown active",
@@ -1114,7 +1168,7 @@ async def ollama_gateway(path: str, request: Request):
     client = httpx.AsyncClient(timeout=httpx.Timeout(3600.0))
     upstream_req = client.build_request(
         request.method,
-        f"{_local_ollama_upstream()}/{path}",
+        f"http://127.0.0.1:{routed_svc.port}/{path}" if routed_svc else f"{_local_ollama_upstream()}/{path}",
         params=request.query_params,
         content=body_bytes,
         headers=upstream_headers,

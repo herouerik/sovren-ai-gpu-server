@@ -1,0 +1,85 @@
+import asyncio
+
+from src import pool_routing as pr
+from src.config import OllamaServiceConfig
+
+
+def svc(name, port, serves, **kw):
+    return OllamaServiceConfig(name=name, port=port, gpu_ids=[0], model="m", serves=serves, **kw)
+
+
+POOLS = [
+    svc("a", 1, ["alpha*"], pinned=True),
+    svc("b", 2, ["beta:*", "gamma*"], switch_interval_hours=4),
+    svc("off", 3, ["gone*"], enabled=False),
+    svc("legacy", 4, []),
+]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def test_routing_enabled_only_with_serves():
+    assert pr.routing_enabled(POOLS)
+    assert not pr.routing_enabled([svc("x", 1, [])])
+    assert not pr.routing_enabled([svc("x", 1, ["m*"], enabled=False)])
+
+
+def test_service_for_model_matches_globs_and_skips_disabled():
+    assert pr.service_for_model(POOLS, "alpha-preview").name == "a"
+    assert pr.service_for_model(POOLS, "beta:27b").name == "b"
+    assert pr.service_for_model(POOLS, "gamma:latest").name == "b"
+    assert pr.service_for_model(POOLS, "gone-model") is None
+    assert pr.service_for_model(POOLS, "unknown") is None
+
+
+def test_is_paused():
+    assert pr.is_paused(["big-model:q4"], "big-model:q4")
+    assert not pr.is_paused(["big-model:q4"], "beta:27b")
+    assert not pr.is_paused([], "anything")
+
+
+def test_switch_first_request_then_same_model_then_cooldown_then_allowed():
+    st = pr.PoolSwitchState()
+    b = POOLS[1]
+    assert run(st.check(b, "beta:27b", now=1000)) is None
+    assert run(st.check(b, "beta:27b", now=1100)) is None
+    blocked = run(st.check(b, "gamma", now=2000))
+    assert blocked["current_model"] == "beta:27b" and blocked["retry_after_seconds"] == 4 * 3600 - 1000
+    assert st.current_model("b") == "beta:27b"
+    assert run(st.check(b, "gamma", now=1000 + 4 * 3600)) is None
+    assert st.current_model("b") == "gamma"
+
+
+def test_pinned_and_zero_interval_never_throttle():
+    st = pr.PoolSwitchState()
+    assert run(st.check(POOLS[0], "alpha", now=1)) is None
+    assert run(st.check(POOLS[0], "alpha-other", now=2)) is None
+    free = svc("f", 9, ["x*"])
+    assert run(st.check(free, "x1", now=1)) is None and run(st.check(free, "x2", now=2)) is None
+
+
+def test_pools_have_independent_cooldowns():
+    st = pr.PoolSwitchState()
+    b2 = svc("b2", 5, ["z*"], switch_interval_hours=4)
+    run(st.check(POOLS[1], "beta:27b", now=0))
+    assert run(st.check(b2, "z1", now=1)) is None
+    assert run(st.check(POOLS[1], "gammax", now=2))["pool"] == "b"
+
+
+def test_catalog_lists_enabled_serving_pools_with_switch_state():
+    st = pr.PoolSwitchState()
+    run(st.check(POOLS[1], "beta:27b", now=1000))
+    cat = pr.catalog(POOLS, ["p*"], st, now=1000 + 3600)
+    names = [p["name"] for p in cat["pools"]]
+    assert names == ["a", "b"]
+    a, b = cat["pools"]
+    assert a["switchable"] is False and a["switch_allowed_in_seconds"] == 0
+    assert b["switchable"] is True and b["current_model"] == "beta:27b" and b["switch_allowed_in_seconds"] == 3 * 3600
+    assert cat["paused_models"] == ["p*"]
+
+
+def test_merge_model_lists_tags_each_entry_with_its_pool():
+    merged = pr.merge_model_lists({"a": {"models": [{"name": "alpha"}]}, "b": {"models": [{"name": "q"}]}, "c": {}})
+    assert merged == {"models": [{"name": "alpha", "pool": "a"}, {"name": "q", "pool": "b"}]}

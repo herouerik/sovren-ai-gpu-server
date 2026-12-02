@@ -435,6 +435,29 @@ access_control:
   min_model_switch_interval_hours: 0
 ```
 
+**Several pools behind one port.** When any `ollama.services` entry has a `serves` list, the gateway routes by the request's `model` field instead of forwarding everything to `gateway_service`:
+
+```yaml
+ollama:
+  services:
+    - name: pool-a
+      port: 18441
+      gpu_ids: [1, 2, 3]
+      model: model-a
+      serves: ["model-a*"]       # fnmatch patterns of the model names this service answers
+      pinned: true               # never switch the resident model
+    - name: pool-b
+      port: 18442
+      gpu_ids: [4, 5, 6]
+      model: model-b
+      serves: ["model-b:*"]
+      switch_interval_hours: 4   # this pool's own cooldown between loading a different model (0 = none)
+access_control:
+  paused_models: ["old-model:q4"]  # answered 503 for every caller, no pool is touched
+```
+
+A model no enabled service serves gets 404 (with the served patterns). `GET /api/tags` and `GET /api/ps` return the merged list of all pools, each entry tagged with its `pool`. `GET /proxy/model-status` additionally returns `pools` (serves, gpu_ids, `switchable`, `current_model`, `switch_allowed_in_seconds`) and `paused_models`. Requests without a model go to `gateway_service`. Per-pool cooldowns replace the global `single_model_mode` throttle for routed models.
+
 `GET /proxy/model-status` lets any caller check the currently-loaded model (and, if it's a remote caller, the allowlist) before firing a real request — useful for a client that wants to retry with an accepted model instead of guessing after a 403/429. The switch-cooldown state is tracked in process memory only; it resets to "no current model" (a free first pick) on every monitor restart.
 
 

@@ -22,6 +22,14 @@ class OllamaServiceConfig(BaseSettings):
     # a future purpose, never started) shouldn't be reported as "unhealthy"
     # just because nothing answers on their port.
     enabled: bool = True
+    # Gateway routing (src/pool_routing.py). `serves`: fnmatch patterns of the
+    # model names this service answers; routing is active once any enabled
+    # service has some. `pinned`: never switch the resident model.
+    # `switch_interval_hours`: this pool's own cooldown between loading a
+    # different model (0 = no throttle).
+    serves: List[str] = Field(default_factory=list)
+    pinned: bool = False
+    switch_interval_hours: float = 0
     # Optional fallback completion signal for platforms with no journald
     # (e.g. macOS): path to the reverse proxy's own access log file. Tells
     # you only whether a mirrored prompt's real request eventually finished
@@ -187,6 +195,9 @@ class AccessControlConfig(BaseSettings):
     # Empty list = no remote caller may request any model at all; a
     # request from 127.0.0.1/::1 is never restricted by this.
     remote_model_allowlist: List[str] = Field(default_factory=list)
+    # Models (fnmatch patterns) the gateway answers with 503 for every caller,
+    # without touching any pool (a model taken out of service on purpose).
+    paused_models: List[str] = Field(default_factory=list)
 
     # Resource-protection throttle, NOT an access-control restriction --
     # applies to every caller (local and remote) alike, since it exists to
