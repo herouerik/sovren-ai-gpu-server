@@ -63,7 +63,7 @@ class PoolSwitchState:
 
 
 def catalog(services: List[OllamaServiceConfig], paused_models: List[str], state: PoolSwitchState,
-            now: Optional[float] = None) -> Dict[str, Any]:
+            now: Optional[float] = None, in_flight: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     pools = []
     for s in services:
         if not s.enabled or not s.serves:
@@ -73,6 +73,7 @@ def catalog(services: List[OllamaServiceConfig], paused_models: List[str], state
             "switchable": (not s.pinned) and s.switch_interval_hours > 0,
             "current_model": state.current_model(s.name),
             "switch_allowed_in_seconds": state.seconds_until_switch(s, now),
+            "in_flight": (in_flight or {}).get(s.name, 0),
         })
     return {"pools": pools, "paused_models": paused_models}
 

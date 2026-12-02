@@ -71,11 +71,11 @@ def test_pools_have_independent_cooldowns():
 def test_catalog_lists_enabled_serving_pools_with_switch_state():
     st = pr.PoolSwitchState()
     run(st.check(POOLS[1], "beta:27b", now=1000))
-    cat = pr.catalog(POOLS, ["p*"], st, now=1000 + 3600)
+    cat = pr.catalog(POOLS, ["p*"], st, now=1000 + 3600, in_flight={"b": 2})
     names = [p["name"] for p in cat["pools"]]
     assert names == ["a", "b"]
     a, b = cat["pools"]
-    assert a["switchable"] is False and a["switch_allowed_in_seconds"] == 0
+    assert a["switchable"] is False and a["switch_allowed_in_seconds"] == 0 and a["in_flight"] == 0 and b["in_flight"] == 2
     assert b["switchable"] is True and b["current_model"] == "beta:27b" and b["switch_allowed_in_seconds"] == 3 * 3600
     assert cat["paused_models"] == ["p*"]
 

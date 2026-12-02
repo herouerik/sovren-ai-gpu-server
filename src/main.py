@@ -991,6 +991,7 @@ def _local_ollama_upstream() -> str:
 
 
 _pool_switch = pool_routing.PoolSwitchState()
+_pool_in_flight: Dict[str, int] = {}
 _MERGED_LIST_PATHS = ("api/tags", "api/ps")
 
 
@@ -1075,7 +1076,7 @@ async def ollama_model_status(request: Request):
         payload["remote_model_allowlist"] = cfg.remote_model_allowlist
     services = settings.get_ollama_services()
     if pool_routing.routing_enabled(services):
-        payload.update(pool_routing.catalog(services, cfg.paused_models, _pool_switch))
+        payload.update(pool_routing.catalog(services, cfg.paused_models, _pool_switch, in_flight=_pool_in_flight))
     return JSONResponse(content=payload)
 
 
@@ -1166,6 +1167,9 @@ async def ollama_gateway(path: str, request: Request):
 
     upstream_headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_BY_HOP_HEADERS}
     client = httpx.AsyncClient(timeout=httpx.Timeout(3600.0))
+    pool_name = routed_svc.name if routed_svc else None
+    if pool_name:
+        _pool_in_flight[pool_name] = _pool_in_flight.get(pool_name, 0) + 1
     upstream_req = client.build_request(
         request.method,
         f"http://127.0.0.1:{routed_svc.port}/{path}" if routed_svc else f"{_local_ollama_upstream()}/{path}",
@@ -1177,7 +1181,14 @@ async def ollama_gateway(path: str, request: Request):
         upstream_resp = await client.send(upstream_req, stream=True)
     except httpx.ConnectError:
         await client.aclose()
+        if pool_name:
+            _pool_in_flight[pool_name] -= 1
         return JSONResponse(status_code=502, content={"error": "local Ollama is unreachable"})
+    except BaseException:
+        await client.aclose()
+        if pool_name:
+            _pool_in_flight[pool_name] -= 1
+        raise
 
     async def _relay():
         try:
@@ -1186,6 +1197,8 @@ async def ollama_gateway(path: str, request: Request):
         finally:
             await upstream_resp.aclose()
             await client.aclose()
+            if pool_name:
+                _pool_in_flight[pool_name] -= 1
 
     response_headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() not in _HOP_BY_HOP_HEADERS}
     return StreamingResponse(
