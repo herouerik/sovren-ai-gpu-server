@@ -95,3 +95,28 @@ def test_allowlist_accepts_exact_names_and_patterns():
 def test_gateway_logs_requests_defaults_off():
     assert svc("x", 1, ["a*"]).gateway_logs_requests is False
     assert svc("x", 1, ["a*"], gateway_logs_requests=True).gateway_logs_requests is True
+
+
+TIERS = {"big": ["a", "b"], "small": ["c"], "ghost": ["off", "legacy"]}
+
+
+def test_resolve_tier_picks_the_least_busy_enabled_pool():
+    pools = POOLS + [svc("c", 3, ["tiny:1b"])]
+    assert pr.resolve_tier(TIERS, "big", pools, {"a": 2, "b": 0})[0].name == "b"
+    assert pr.resolve_tier(TIERS, "big", pools, {"a": 0, "b": 0})[0].name == "a"
+    assert pr.resolve_tier(TIERS, "small", pools, {}) [1] == "tiny:1b"
+
+
+def test_resolve_tier_rewrites_to_the_exact_serves_name_else_the_service_model():
+    assert pr.concrete_model(svc("x", 1, ["beta:*", "beta:27b"])) == "beta:27b"
+    assert pr.concrete_model(OllamaServiceConfig(name="y", port=1, gpu_ids=[0], model="alpha-file.gguf", serves=["alpha*"])) == "alpha-file.gguf"
+
+
+def test_resolve_tier_ignores_unknown_names_and_disabled_or_unrouted_members():
+    assert pr.resolve_tier(TIERS, "nonsense", POOLS, {}) is None
+    assert pr.resolve_tier(TIERS, "ghost", POOLS, {}) is None
+
+
+def test_catalog_lists_tiers_with_enabled_member_pools_only():
+    cat = pr.catalog(POOLS, [], pr.PoolSwitchState(), tiers={"mixed": ["a", "off", "legacy"]})
+    assert cat["tiers"] == {"mixed": {"pools": ["a"]}}

@@ -20,6 +20,25 @@ def service_for_model(services: List[OllamaServiceConfig], model: str) -> Option
     return next((s for s in services if s.enabled and _matches(s.serves, model)), None)
 
 
+def concrete_model(svc: OllamaServiceConfig) -> str:
+    """The model name a tier alias is rewritten to for this service: its first exact `serves` entry, else its `model`."""
+    return next((p for p in svc.serves if not any(ch in p for ch in "*?[")), svc.model)
+
+
+def resolve_tier(tiers: Dict[str, List[str]], name: str, services: List[OllamaServiceConfig],
+                 in_flight: Dict[str, int]) -> Optional[tuple]:
+    """A tier alias names a list of services. Returns (service, concrete model) for the least busy enabled one
+    (ties keep the order of the list), or None when `name` is not a tier or no listed service is enabled."""
+    if name not in tiers:
+        return None
+    by_name = {s.name: s for s in services if s.enabled and s.serves}
+    candidates = [by_name[n] for n in tiers[name] if n in by_name]
+    if not candidates:
+        return None
+    svc = min(candidates, key=lambda s: in_flight.get(s.name, 0))
+    return svc, concrete_model(svc)
+
+
 def is_paused(paused_models: List[str], model: str) -> bool:
     return _matches(paused_models, model)
 
@@ -68,7 +87,8 @@ class PoolSwitchState:
 
 
 def catalog(services: List[OllamaServiceConfig], paused_models: List[str], state: PoolSwitchState,
-            now: Optional[float] = None, in_flight: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+            now: Optional[float] = None, in_flight: Optional[Dict[str, int]] = None,
+            tiers: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
     pools = []
     for s in services:
         if not s.enabled or not s.serves:
@@ -80,7 +100,11 @@ def catalog(services: List[OllamaServiceConfig], paused_models: List[str], state
             "switch_allowed_in_seconds": state.seconds_until_switch(s, now),
             "in_flight": (in_flight or {}).get(s.name, 0),
         })
-    return {"pools": pools, "paused_models": paused_models}
+    out: Dict[str, Any] = {"pools": pools, "paused_models": paused_models}
+    if tiers:
+        out["tiers"] = {n: {"pools": [p for p in members if p in {s.name for s in services if s.enabled and s.serves}]}
+                        for n, members in tiers.items()}
+    return out
 
 
 def merge_model_lists(per_pool: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:

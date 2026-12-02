@@ -466,6 +466,8 @@ ollama:
       switch_interval_hours: 4   # this pool's own cooldown between loading a different model (0 = none)
 access_control:
   paused_models: ["old-model:q4"]  # answered 503 for every caller, no pool is touched
+  tiers:                          # clients ask for "general" instead of a model tag; the least busy listed pool answers
+    general: [pool-a, pool-b]
 ```
 
 A model no enabled service serves gets 404 (with the served patterns). `GET /api/tags` and `GET /api/ps` return the merged list of all pools, each entry tagged with its `pool`. `GET /proxy/model-status` additionally returns `pools` (serves, gpu_ids, `switchable`, `current_model`, `switch_allowed_in_seconds`, `in_flight` requests) and `paused_models`. Requests without a model go to `gateway_service`. Per-pool cooldowns replace the global `single_model_mode` throttle for routed models.

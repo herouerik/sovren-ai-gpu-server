@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 import yaml
@@ -202,6 +202,9 @@ class AccessControlConfig(BaseSettings):
     # Models (fnmatch patterns) the gateway answers with 503 for every caller,
     # without touching any pool (a model taken out of service on purpose).
     paused_models: List[str] = Field(default_factory=list)
+    # Tier aliases: a name a client may request instead of a model tag, mapped to the services allowed to answer it.
+    # The gateway picks the least busy enabled one and rewrites the request's model to that service's own model name.
+    tiers: Dict[str, List[str]] = Field(default_factory=dict)
 
     # Resource-protection throttle, NOT an access-control restriction --
     # applies to every caller (local and remote) alike, since it exists to

@@ -5,3 +5,4 @@
 - Invariants: without any `serves` list the gateway behaves exactly as the single-upstream version; routing logic stays in `src/pool_routing.py` (no I/O there); an unmatched model is a 404, never a guess; a paused model never reaches a pool.
 - `config.yaml` is the host's real topology and is gitignored; never commit it, and keep model names and ports of a real deployment out of tests, docs and examples (use neutral names like `model-a`).
 - Tests: `python -m pytest -q tests` (UI/API integration tests skip when nothing listens on :8082).
+- Tier aliases (`access_control.tiers`) let clients avoid hardcoding model tags: resolution is `pool_routing.resolve_tier`, applied first in `ollama_gateway()`; the allowlist is checked against the requested (alias) name.

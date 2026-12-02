@@ -1076,7 +1076,7 @@ async def ollama_model_status(request: Request):
         payload["remote_model_allowlist"] = cfg.remote_model_allowlist
     services = settings.get_ollama_services()
     if pool_routing.routing_enabled(services):
-        payload.update(pool_routing.catalog(services, cfg.paused_models, _pool_switch, in_flight=_pool_in_flight))
+        payload.update(pool_routing.catalog(services, cfg.paused_models, _pool_switch, in_flight=_pool_in_flight, tiers=cfg.tiers))
     return JSONResponse(content=payload)
 
 
@@ -1095,6 +1095,17 @@ async def ollama_gateway(path: str, request: Request):
 
     services = settings.get_ollama_services()
     routed_svc = None
+    requested_name = model
+    resolved_via_tier = None
+    if model and pool_routing.routing_enabled(services):
+        resolved = pool_routing.resolve_tier(settings.access_control.tiers, model, services, _pool_in_flight)
+        if resolved:
+            resolved_via_tier = resolved[0]
+            model = resolved[1]
+            try:
+                body_bytes = json.dumps({**json.loads(body_bytes), "model": model}).encode()
+            except Exception:
+                pass
     if pool_routing.routing_enabled(services):
         default_name = settings.access_control.gateway_service
         if model and pool_routing.is_paused(settings.access_control.paused_models, model):
@@ -1106,7 +1117,7 @@ async def ollama_gateway(path: str, request: Request):
         if not model and request.method == "GET" and path in _MERGED_LIST_PATHS:
             return JSONResponse(content=await _merged_pool_list(path, services))
         if model:
-            routed_svc = pool_routing.service_for_model(services, model)
+            routed_svc = resolved_via_tier or pool_routing.service_for_model(services, model)
             if routed_svc is None:
                 await _log_gateway_block(default_name, path, request.method, client_ip, 404, model, "blocked: model not served by any pool")
                 return JSONResponse(status_code=404, content={
@@ -1114,7 +1125,7 @@ async def ollama_gateway(path: str, request: Request):
                     "served_patterns": {s.name: s.serves for s in services if s.enabled and s.serves},
                 })
 
-    if is_remote and model and not pool_routing.is_allowed(settings.access_control.remote_model_allowlist, model):
+    if is_remote and model and not pool_routing.is_allowed(settings.access_control.remote_model_allowlist, requested_name):
         # Log the actual parsed model directly, right here -- this request
         # never reaches Ollama, so there is no later access-log line or
         # pending prompt_summaries row to correlate it against. (A previous
@@ -1134,7 +1145,7 @@ async def ollama_gateway(path: str, request: Request):
         return JSONResponse(
             status_code=403,
             content={
-                "error": f"model '{model}' is not permitted for remote clients",
+                "error": f"model '{requested_name}' is not permitted for remote clients",
                 "remote_model_allowlist": settings.access_control.remote_model_allowlist,
             },
         )
@@ -1221,6 +1232,9 @@ async def ollama_gateway(path: str, request: Request):
                 }, capacity=settings.storage.raw_ring_capacity)
 
     response_headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() not in _HOP_BY_HOP_HEADERS}
+    if resolved_via_tier:
+        response_headers["x-resolved-pool"] = resolved_via_tier.name
+        response_headers["x-resolved-model"] = model
     return StreamingResponse(
         _relay(),
         status_code=upstream_resp.status_code,
