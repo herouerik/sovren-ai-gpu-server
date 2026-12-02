@@ -18,6 +18,7 @@ Per service in `ollama.services`:
 | `serves` | list of fnmatch patterns of the model names this service answers. Routing is active as soon as any enabled service has a non-empty list. Patterns must not overlap between services. |
 | `pinned` | `true`: the resident model never switches (no cooldown tracking). |
 | `switch_interval_hours` | this pool's own cooldown between loading a different model; `0` = no throttle. Ignored when `pinned`. |
+| `gateway_logs_requests` | `true`: the gateway writes this service's `requests` rows itself (status, duration, time to first byte). For backends without an Ollama-style journal to tail, such as a llama.cpp server. |
 | `enabled` | `false`: the service is skipped by routing and by the watchdog (keep a retired pool listed this way so the watchdog never restarts it). |
 
 Under `access_control`:
@@ -27,6 +28,9 @@ Under `access_control`:
 | `remote_model_allowlist` | which models non-loopback callers may request; entries are exact names or fnmatch patterns. Must list every routed model a remote caller should use. |
 | `gateway_service` | the default pool for requests that carry no model and are not a merged list (for example `/api/version`). |
 The global `single_model_mode` / `min_model_switch_interval_hours` throttle applies only to requests that are not routed; routed models use the per-pool cooldown.
+
+## What the dashboard sees
+Requests that arrive through the reverse proxy are mirrored to `/api/prompt_mirror` and fill the recent-prompts panel. Requests sent straight to the gateway (no `X-Real-IP` header, for example local tools on the same host) have no mirror copy, so the gateway records their prompt summary itself when `prompt_insight` is enabled; proxy traffic is never recorded twice.
 
 ## Request handling order
 1. Parse `model` from the JSON body (if any).

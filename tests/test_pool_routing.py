@@ -90,3 +90,8 @@ def test_allowlist_accepts_exact_names_and_patterns():
     assert pr.is_allowed(["alpha:7b", "beta*"], "beta:27b")
     assert not pr.is_allowed(["alpha:7b", "beta*"], "alpha:70b")
     assert not pr.is_allowed([], "alpha:7b")
+
+
+def test_gateway_logs_requests_defaults_off():
+    assert svc("x", 1, ["a*"]).gateway_logs_requests is False
+    assert svc("x", 1, ["a*"], gateway_logs_requests=True).gateway_logs_requests is True

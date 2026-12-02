@@ -30,6 +30,10 @@ class OllamaServiceConfig(BaseSettings):
     serves: List[str] = Field(default_factory=list)
     pinned: bool = False
     switch_interval_hours: float = 0
+    # The gateway writes the `requests` rows for this service itself (status,
+    # duration, time to first byte) because its backend has no Ollama-style
+    # journal to tail (e.g. a llama.cpp server).
+    gateway_logs_requests: bool = False
     # Optional fallback completion signal for platforms with no journald
     # (e.g. macOS): path to the reverse proxy's own access log file. Tells
     # you only whether a mirrored prompt's real request eventually finished

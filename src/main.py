@@ -1165,9 +1165,18 @@ async def ollama_gateway(path: str, request: Request):
             },
         )
 
+    if routed_svc and settings.prompt_insight.enabled and not request.headers.get("x-real-ip") and body_bytes:
+        # Not through the reverse proxy, so no mirror copy will ever arrive: record the prompt here.
+        try:
+            _record_prompt_summary(f"/{path}", routed_svc.name, client_ip, json.loads(body_bytes))
+        except Exception:
+            pass
     upstream_headers = {k: v for k, v in request.headers.items() if k.lower() not in _HOP_BY_HOP_HEADERS}
     client = httpx.AsyncClient(timeout=httpx.Timeout(3600.0))
     pool_name = routed_svc.name if routed_svc else None
+    log_request = bool(routed_svc and routed_svc.gateway_logs_requests)
+    started_at = time.time()
+    first_byte_at: List[float] = []
     if pool_name:
         _pool_in_flight[pool_name] = _pool_in_flight.get(pool_name, 0) + 1
     upstream_req = client.build_request(
@@ -1193,12 +1202,23 @@ async def ollama_gateway(path: str, request: Request):
     async def _relay():
         try:
             async for chunk in upstream_resp.aiter_raw():
+                if not first_byte_at:
+                    first_byte_at.append(time.time())
                 yield chunk
         finally:
             await upstream_resp.aclose()
             await client.aclose()
             if pool_name:
                 _pool_in_flight[pool_name] -= 1
+            if log_request:
+                ended_at = time.time()
+                ring_insert("requests", {
+                    "timestamp": started_at, "service_name": pool_name, "endpoint": f"/{path}",
+                    "method": request.method, "client_ip": client_ip, "model": model,
+                    "status_code": upstream_resp.status_code,
+                    "ttft_ms": (first_byte_at[0] - started_at) * 1000 if first_byte_at else None,
+                    "duration_ms": (ended_at - started_at) * 1000,
+                }, capacity=settings.storage.raw_ring_capacity)
 
     response_headers = {k: v for k, v in upstream_resp.headers.items() if k.lower() not in _HOP_BY_HOP_HEADERS}
     return StreamingResponse(
@@ -1426,10 +1446,14 @@ async def prompt_mirror(request: Request):
     endpoint = request.headers.get("x-original-uri", request.url.path)
     service_name = request.headers.get("x-service-name", "unknown")
     client_ip = request.headers.get("x-real-ip") or (request.client.host if request.client else None)
+    _record_prompt_summary(endpoint, service_name, client_ip, body)
+    return {"ok": True}
+
+
+def _record_prompt_summary(endpoint: str, service_name: str, client_ip: Optional[str], body: Dict[str, Any]) -> None:
     prompt_text = _extract_prompt_text(endpoint, body)
     if not prompt_text:
-        return {"ok": True}
-
+        return
     cfg = settings.prompt_insight
     timestamp = time.time()
     row_id = ring_insert("prompt_summaries", {
@@ -1443,8 +1467,6 @@ async def prompt_mirror(request: Request):
         "status": "pending",
     }, capacity=cfg.ring_capacity)
     cache_raw_prompt(row_id, timestamp, prompt_text)
-
-    return {"ok": True}
 
 
 @app.get("/api/prompt_summaries")
