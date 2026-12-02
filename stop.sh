@@ -19,7 +19,12 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 PORT="${SOVREN_PORT:-8082}"
 
 pids_on_port() {
-    ss -ltnp 2>/dev/null | grep ":${PORT} " | grep -oP 'pid=\K[0-9]+' | sort -u
+    # Linux: ss (iproute2). macOS has no ss and BSD grep has no -P, so use lsof there.
+    if command -v ss >/dev/null 2>&1; then
+        ss -ltnp 2>/dev/null | grep ":${PORT} " | grep -oP 'pid=\K[0-9]+' | sort -u
+    else
+        lsof -nP -iTCP:"${PORT}" -sTCP:LISTEN -t 2>/dev/null | sort -u
+    fi
 }
 
 pids=$(pids_on_port)
