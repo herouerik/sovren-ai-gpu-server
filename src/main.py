@@ -1124,7 +1124,7 @@ async def ollama_gateway(path: str, request: Request):
         # pending nearest in time -- misattributing it to unrelated, often
         # allowed, local traffic.)
         req_info = {
-            "timestamp": time.time(), "service_name": settings.access_control.gateway_service,
+            "timestamp": time.time(), "service_name": routed_svc.name if routed_svc else settings.access_control.gateway_service,
             "endpoint": f"/{path}", "method": request.method,
             "client_ip": client_ip, "status_code": 403,
             "model": model, "error": "blocked: model not in remote_model_allowlist",
