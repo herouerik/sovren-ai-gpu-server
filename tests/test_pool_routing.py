@@ -120,3 +120,8 @@ def test_resolve_tier_ignores_unknown_names_and_disabled_or_unrouted_members():
 def test_catalog_lists_tiers_with_enabled_member_pools_only():
     cat = pr.catalog(POOLS, [], pr.PoolSwitchState(), tiers={"mixed": ["a", "off", "legacy"]})
     assert cat["tiers"] == {"mixed": {"pools": ["a"]}}
+
+
+def test_catalog_publishes_slots():
+    cat = pr.catalog([svc("a3", 1, ["m*"]).model_copy(update={"slots": 3})], [], pr.PoolSwitchState())
+    assert cat["pools"][0]["slots"] == 3

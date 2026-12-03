@@ -99,6 +99,7 @@ def catalog(services: List[OllamaServiceConfig], paused_models: List[str], state
             "current_model": state.current_model(s.name),
             "switch_allowed_in_seconds": state.seconds_until_switch(s, now),
             "in_flight": (in_flight or {}).get(s.name, 0),
+            "slots": s.slots,
         })
     out: Dict[str, Any] = {"pools": pools, "paused_models": paused_models}
     if tiers:

@@ -30,6 +30,8 @@ class OllamaServiceConfig(BaseSettings):
     serves: List[str] = Field(default_factory=list)
     pinned: bool = False
     switch_interval_hours: float = 0
+    # Parallel requests the backend serves at once (llama-server -np N); the catalog publishes it so routers can fill free slots.
+    slots: int = 1
     # The gateway writes the `requests` rows for this service itself (status,
     # duration, time to first byte) because its backend has no Ollama-style
     # journal to tail (e.g. a llama.cpp server).

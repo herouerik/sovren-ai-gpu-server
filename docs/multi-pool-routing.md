@@ -46,11 +46,11 @@ Requests that arrive through the reverse proxy are mirrored to `/api/prompt_mirr
 Existing keys are unchanged. When routing is active the response adds:
 ```json
 {"pools": [{"name": "pool-b", "serves": ["model-b:*"], "gpu_ids": [4,5,6], "switchable": true,
-            "current_model": "model-b:27b", "switch_allowed_in_seconds": 13000, "in_flight": 1}],
+            "current_model": "model-b:27b", "switch_allowed_in_seconds": 13000, "in_flight": 1, "slots": 3}],
  "paused_models": ["old-model:q4"],
  "tiers": {"general": {"pools": ["pool-a", "pool-b"]}}}
 ```
-`current_model` is what the gateway last routed to a switchable pool (in memory; empty after a gateway restart). `in_flight` counts requests currently being proxied to that pool. Clients (routers, agents) should use this to pick a model, to avoid asking a non-switchable pool to switch, to skip paused models, and to prefer the less busy of two similar pools.
+`current_model` is what the gateway last routed to a switchable pool (in memory; empty after a gateway restart). `in_flight` counts requests currently being proxied to that pool. `slots` is the number of requests the backend serves in parallel (config key `slots`, default 1, set it to the server's `-np`); `slots - in_flight` is the free capacity a router can fill. Clients (routers, agents) should use this to pick a model, to avoid asking a non-switchable pool to switch, to skip paused models, and to prefer the less busy of two similar pools.
 
 ## Waiting and busy state
 The gateway has no queue of its own. Waiting happens in each pool's Ollama queue (`OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_QUEUE`); a full queue is Ollama's own 503, passed through. Concurrency therefore equals the number of pools, one request per pool at a time with `NUM_PARALLEL=1`.
