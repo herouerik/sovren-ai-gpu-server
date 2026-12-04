@@ -36,7 +36,7 @@ Requests that arrive through the reverse proxy are mirrored to `/api/prompt_mirr
 ## Request handling order
 1. Parse `model` from the JSON body (if any). If it is a tier alias, resolve it to a service and rewrite the model (see `tiers`).
 2. `paused_models` match: 503.
-3. No model and `GET /api/tags` or `GET /api/ps`: merged answer of all enabled serving pools; each entry gets a `pool` field. An unreachable pool is skipped.
+3. No model and `GET /api/tags` or `GET /v1/models`: only what a request can reach. A backend with its own tag list contributes the names that route to it (paused names left out); a backend without one contributes its concrete name (first exact `serves` entry, else `model`). `GET /api/ps` is the merged list of the backends that have it. Each entry names its pool; an unreachable pool is skipped. `POST /api/show` goes to the pool that serves the model, never counts as a model switch, and gets a minimal answer from a backend without that endpoint.
 4. Model given, no enabled service serves it: 404 with `served_patterns`.
 5. Remote caller and model not in `remote_model_allowlist`: 403.
 6. Pool cooldown: another model than the resident one requested before `switch_interval_hours` elapsed: 429 with `Retry-After`.

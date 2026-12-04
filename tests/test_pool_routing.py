@@ -125,3 +125,15 @@ def test_catalog_lists_tiers_with_enabled_member_pools_only():
 def test_catalog_publishes_slots():
     cat = pr.catalog([svc("a3", 1, ["m*"]).model_copy(update={"slots": 3})], [], pr.PoolSwitchState())
     assert cat["pools"][0]["slots"] == 3
+
+
+def test_advertised_models_lists_only_reachable_names():
+    tags = {"a": None, "b": {"models": [{"name": "beta:27b"}, {"name": "big:q4"}, {"name": "alpha-x"}, {"name": "gamma"}]}}
+    pools = [svc("a", 1, ["alpha", "alpha*"]), POOLS[1]]
+    got = pr.advertised_models(pools, ["gamma"], tags)
+    assert [(m["name"], m["pool"]) for m in got] == [("alpha", "a"), ("beta:27b", "b")]
+    assert pr.openai_model_list(got)["data"][0] == {"id": "alpha", "object": "model", "created": 0, "owned_by": "a"}
+
+
+def test_advertised_models_skips_unreachable_backend():
+    assert pr.advertised_models(POOLS[:1], [], {"a": {}}) == []

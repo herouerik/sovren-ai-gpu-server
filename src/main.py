@@ -58,7 +58,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -1051,6 +1051,20 @@ async def _model_switch_block_info(model: Optional[str]) -> Optional[Dict[str, A
         return None
 
 
+async def _advertised_models(services) -> List[Dict[str, Any]]:
+    async def one(svc):
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as c:
+                r = await c.get(f"http://127.0.0.1:{svc.port}/api/tags")
+                if r.status_code == 404:
+                    return svc.name, None
+                return svc.name, r.json()
+        except Exception:
+            return svc.name, {}  # unreachable: advertise nothing for it
+    pairs = await asyncio.gather(*(one(s) for s in services if s.enabled and s.serves))
+    return pool_routing.advertised_models(services, settings.access_control.paused_models, dict(pairs))
+
+
 @app.get("/proxy/model-status")
 async def ollama_model_status(request: Request):
     """Lets any caller -- before firing a real generate/chat request -- check
@@ -1089,7 +1103,8 @@ async def ollama_gateway(path: str, request: Request):
     model = None
     if body_bytes:
         try:
-            model = json.loads(body_bytes).get("model")
+            body = json.loads(body_bytes)
+            model = body.get("model") or (body.get("name") if path == "api/show" else None)
         except Exception:
             model = None
 
@@ -1114,6 +1129,9 @@ async def ollama_gateway(path: str, request: Request):
                 "error": "model_paused", "model": model,
                 "message": f"model '{model}' is paused and is not served by any pool right now",
             })
+        if not model and request.method == "GET" and path in ("api/tags", "v1/models"):
+            models = await _advertised_models(services)
+            return JSONResponse(content={"models": models} if path == "api/tags" else pool_routing.openai_model_list(models))
         if not model and request.method == "GET" and path in _MERGED_LIST_PATHS:
             return JSONResponse(content=await _merged_pool_list(path, services))
         if model:
@@ -1149,6 +1167,15 @@ async def ollama_gateway(path: str, request: Request):
                 "remote_model_allowlist": settings.access_control.remote_model_allowlist,
             },
         )
+
+    if routed_svc and path == "api/show":
+        # Metadata only: answered here so it never counts as a model switch.
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as c:
+            r = await c.post(f"http://127.0.0.1:{routed_svc.port}/{path}", content=body_bytes,
+                             headers={"content-type": "application/json"})
+        if r.status_code == 404 and "File Not Found" in r.text:  # llama.cpp's answer for an unknown endpoint
+            return JSONResponse(content=pool_routing.minimal_show(routed_svc))
+        return Response(content=r.content, status_code=r.status_code, media_type=r.headers.get("content-type"))
 
     switch_block = await (_pool_switch.check(routed_svc, model) if routed_svc else _model_switch_block_info(model))
     if switch_block is not None:

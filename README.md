@@ -470,7 +470,7 @@ access_control:
     general: [pool-a, pool-b]
 ```
 
-A model no enabled service serves gets 404 (with the served patterns). `GET /api/tags` and `GET /api/ps` return the merged list of all pools, each entry tagged with its `pool`. `GET /proxy/model-status` additionally returns `pools` (serves, gpu_ids, `switchable`, `current_model`, `switch_allowed_in_seconds`, `in_flight` requests) and `paused_models`. Requests without a model go to `gateway_service`. Per-pool cooldowns replace the global `single_model_mode` throttle for routed models.
+A model no enabled service serves gets 404 (with the served patterns). `GET /api/tags` and `GET /v1/models` list only models a request can reach, each with its pool; `GET /api/ps` merges the backends that have it. `GET /proxy/model-status` additionally returns `pools` (serves, gpu_ids, `switchable`, `current_model`, `switch_allowed_in_seconds`, `in_flight` requests) and `paused_models`. Requests without a model go to `gateway_service`. Per-pool cooldowns replace the global `single_model_mode` throttle for routed models.
 
 `GET /proxy/model-status` lets any caller check the currently-loaded model (and, if it's a remote caller, the allowlist) before firing a real request — useful for a client that wants to retry with an accepted model instead of guessing after a 403/429. The switch-cooldown state is tracked in process memory only; it resets to "no current model" (a free first pick) on every monitor restart.
 

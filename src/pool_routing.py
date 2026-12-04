@@ -115,3 +115,37 @@ def merge_model_lists(per_pool: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         for m in (body or {}).get("models", []):
             models.append({**m, "pool": pool})
     return {"models": models}
+
+
+_NO_DATE = "1970-01-01T00:00:00Z"
+
+
+def advertised_models(services: List[OllamaServiceConfig], paused_models: List[str],
+                      per_pool_tags: Dict[str, Optional[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Only what a request can actually reach, in /api/tags shape. A backend with its own tag list contributes the
+    entries that route back to it; a backend without one (None) contributes its concrete model name."""
+    out: List[Dict[str, Any]] = []
+    for s in services:
+        if not s.enabled or not s.serves:
+            continue
+        body = per_pool_tags.get(s.name)
+        if body is None:
+            name = concrete_model(s)
+            entries = [{"name": name, "model": name, "modified_at": _NO_DATE, "size": 0, "digest": "", "details": {}}]
+        else:
+            entries = body.get("models", [])
+        for m in entries:
+            name = m.get("name", "")
+            if service_for_model(services, name) is s and not is_paused(paused_models, name):
+                out.append({**m, "pool": s.name})
+    return out
+
+
+def openai_model_list(models: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {"object": "list", "data": [{"id": m["name"], "object": "model", "created": 0, "owned_by": m["pool"]}
+                                       for m in models]}
+
+
+def minimal_show(svc: OllamaServiceConfig) -> Dict[str, Any]:
+    """/api/show answer for a backend that has no such endpoint."""
+    return {"details": {}, "model_info": {}, "capabilities": ["completion", "tools"], "pool": svc.name}
