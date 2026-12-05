@@ -137,3 +137,14 @@ def test_advertised_models_lists_only_reachable_names():
 
 def test_advertised_models_skips_unreachable_backend():
     assert pr.advertised_models(POOLS[:1], [], {"a": {}}) == []
+
+
+def test_llama_server_resident_names_and_context():
+    from types import SimpleNamespace
+    from src.collectors import llama_server_resident
+
+    svc = SimpleNamespace(serves=["small", "small-*"], model="small.gguf")
+    props = {"model_alias": "/m/x.gguf", "model_path": "/m/x.gguf",
+             "default_generation_settings": {"n_ctx": 4096}}
+    assert llama_server_resident(svc, props) == {"name": "small", "model": "small", "context_length": 4096}
+    assert llama_server_resident(svc, {**props, "model_alias": "other"})["name"] == "other"

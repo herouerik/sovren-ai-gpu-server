@@ -13,6 +13,7 @@ import httpx
 import psutil
 from pynvml import nvmlInit, nvmlShutdown, nvmlDeviceGetHandleByIndex, nvmlDeviceGetName, nvmlDeviceGetMemoryInfo, nvmlDeviceGetUtilizationRates, nvmlDeviceGetTemperature, nvmlDeviceGetPowerUsage, nvmlDeviceGetPowerManagementLimit
 
+from src.pool_routing import concrete_model
 from src.config import settings
 
 
@@ -120,6 +121,15 @@ class OllamaServiceState:
     status: str  # "healthy", "unhealthy", "starting"
 
 
+def llama_server_resident(svc, props: Dict[str, Any]) -> Dict[str, Any]:
+    """llama-server's /props in the /api/ps entry shape. Without an explicit --alias the alias is the file path,
+    so the model is reported under the name the pool routes by. context_length is per slot."""
+    alias = props.get("model_alias")
+    name = alias if alias and alias != props.get("model_path") else concrete_model(svc)
+    return {"name": name, "model": name,
+            "context_length": (props.get("default_generation_settings") or {}).get("n_ctx")}
+
+
 class OllamaStateCollector:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=5.0)
@@ -135,6 +145,9 @@ class OllamaStateCollector:
                 tags_resp = await self.client.get(f"{base}/api/tags")
 
                 models = ps_resp.json().get("models", []) if ps_resp.is_success else []
+                if ps_resp.status_code == 404:  # llama-server has no /api/ps
+                    props = await self.client.get(f"{base}/props")
+                    models = [llama_server_resident(svc, props.json())] if props.is_success else []
                 tags = tags_resp.json().get("models", []) if tags_resp.is_success else []
 
                 states.append(OllamaServiceState(
