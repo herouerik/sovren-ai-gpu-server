@@ -1485,7 +1485,9 @@ async def prompt_mirror(request: Request):
         return {"ok": True}  # not JSON (e.g. a mirrored GET /api/tags) -- nothing to summarize
 
     endpoint = request.headers.get("x-original-uri", request.url.path)
-    service_name = request.headers.get("x-service-name", "unknown")
+    # The proxy's header names one fixed backend; with several pools only the model says where the request goes.
+    service_name = pool_routing.mirror_service_name(
+        settings.get_ollama_services(), body.get("model"), request.headers.get("x-service-name", "unknown"))
     client_ip = request.headers.get("x-real-ip") or (request.client.host if request.client else None)
     _record_prompt_summary(endpoint, service_name, client_ip, body)
     return {"ok": True}

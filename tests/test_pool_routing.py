@@ -148,3 +148,14 @@ def test_llama_server_resident_names_and_context():
              "default_generation_settings": {"n_ctx": 4096}}
     assert llama_server_resident(svc, props) == {"name": "small", "model": "small", "context_length": 4096}
     assert llama_server_resident(svc, {**props, "model_alias": "other"})["name"] == "other"
+
+
+def test_mirror_service_name_follows_the_model_not_the_header():
+    from types import SimpleNamespace
+    from src.pool_routing import mirror_service_name
+
+    a = SimpleNamespace(name="a", enabled=True, serves=["big*"])
+    b = SimpleNamespace(name="b", enabled=True, serves=["small"])
+    assert mirror_service_name([a, b], "small", "old") == "b"
+    assert mirror_service_name([a, b], "nope", "old") == "unrouted"
+    assert mirror_service_name([SimpleNamespace(name="x", enabled=True, serves=[])], "small", "old") == "old"

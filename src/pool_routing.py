@@ -149,3 +149,11 @@ def openai_model_list(models: List[Dict[str, Any]]) -> Dict[str, Any]:
 def minimal_show(svc: OllamaServiceConfig) -> Dict[str, Any]:
     """/api/show answer for a backend that has no such endpoint."""
     return {"details": {}, "model_info": {}, "capabilities": ["completion", "tools"], "pool": svc.name}
+
+
+def mirror_service_name(services: List[OllamaServiceConfig], model: Optional[str], header_name: str) -> str:
+    """Which service a mirrored prompt belongs to. Without routing the proxy's header is right."""
+    if not routing_enabled(services):
+        return header_name
+    svc = service_for_model(services, model) if model else None
+    return svc.name if svc else "unrouted"
